@@ -3,54 +3,65 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+from tools import AGENT_TOOLS
+
 load_dotenv()
 
 class Agent:
     def __init__(self, system_instruction: str = "You are a helpful AI assistant."):
-        self.client = genai.Client()
+        # Initialize the Gemini Client for Vertex AI.
+        self.client = genai.Client(
+            vertexai=True, 
+            project=os.getenv("GCP_PROJECT_ID"), 
+            location=os.getenv("GCP_LOCATION", "us-central1")
+        )
         self.model_name = 'gemini-2.5-flash'
         
-        self.history = []
-        self.system_instruction = system_instruction
+        # Upgrade: Instead of managing history manually, we use the SDK's Chat feature.
+        # This automatically keeps track of conversation history, including tool calls!
+        self.chat = self.client.chats.create(
+            model=self.model_name,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.7,
+                tools=AGENT_TOOLS,
+            )
+        )
         
     def send_message(self, user_text: str) -> str:
-        """
-        Sends a message to the model, appends the response to history, and returns the text.
-        """
-        self.history.append(
-            types.Content(
-                role="user",
-                parts=[types.Part.from_text(text=user_text)]
-            )
-        )
-        
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=self.history,
-            config=types.GenerateContentConfig(
-                system_instruction=self.system_instruction,
-                temperature=0.7,
-            )
-        )
-        
-        if response.candidates and response.candidates[0].content:
-            model_content = response.candidates[0].content
-            self.history.append(model_content)
-            
-            return response.text
-        
-        return "No response generated."
+        """Sends a message to the agent and returns its text response."""
+        response = self.chat.send_message(user_text)
+        return response.text
 
 if __name__ == "__main__":
     print("Initializing Agent...")
-    agent = Agent(system_instruction="You are a friendly coding assistant. Keep answers brief.")
+    agent = Agent(system_instruction="You are a friendly coding assistant. You can read files and check the time.")
     
-    msg1 = "Hello! Who are you?"
-    print(f"\nUser: {msg1}")
-    reply1 = agent.send_message(msg1)
-    print(f"Agent: {reply1}")
+    print("\n=======================================================")
+    print("🤖 Agent is ready! Type 'exit' or 'quit' to stop.")
+    print("Try asking for the time, or tell it to read a file.")
+    print("=======================================================\n")
     
-    msg2 = "What did I just ask you?"
-    print(f"\nUser: {msg2}")
-    reply2 = agent.send_message(msg2)
-    print(f"Agent: {reply2}")
+    # Step 4: The REPL (Read-Eval-Print Loop)
+    while True:
+        try:
+            # 1. Read user input
+            user_input = input("You: ")
+            
+            # Allow the user to gracefully exit
+            if user_input.lower() in ['exit', 'quit']:
+                print("Goodbye!")
+                break
+                
+            if not user_input.strip():
+                continue
+                
+            # 2. Eval (Send to Agent) & 3. Print (Display response)
+            reply = agent.send_message(user_input)
+            print(f"Agent: {reply}\n")
+            
+        except KeyboardInterrupt:
+            print("\nGoodbye!")
+            break
+        except Exception as e:
+            print(f"Error: {e}\n")
