@@ -1,65 +1,89 @@
+"""
+Agent harness - Phase 1: Manual loop with streaming.
+
+Architecture:
+  Agent        - holds the client, config, and conversation history
+  ToolRegistry - maps tool names -> handlers + JSON schemas
+  agent_loop   - the manual streaming loop (replaces SDK auto function calling)
+"""
+
 import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from tools import AGENT_TOOLS
+from tool_registry import ToolRegistry
+from agent_loop import run_agent_loop
+from tools import TOOL_DEFINITIONS
 
 load_dotenv()
 
+SYSTEM_INSTRUCTION = """\
+You are a helpful coding assistant. You have access to tools that let you read
+files, check the time, and run terminal commands. Use them when needed.
+Be concise. When showing file contents or command output, quote the relevant
+parts rather than paraphrasing.
+"""
+
+
 class Agent:
-    def __init__(self, system_instruction: str = "You are a helpful AI assistant."):
-        # Initialize the Gemini Client for Vertex AI.
+    def __init__(self):
         self.client = genai.Client(
-            vertexai=True, 
-            project=os.getenv("GCP_PROJECT_ID"), 
-            location=os.getenv("GCP_LOCATION", "us-central1")
+            vertexai=True,
+            project=os.getenv("GCP_PROJECT_ID"),
+            location=os.getenv("GCP_LOCATION", "us-central1"),
         )
-        self.model_name = 'gemini-2.5-flash'
-        
-        # Upgrade: Instead of managing history manually, we use the SDK's Chat feature.
-        # This automatically keeps track of conversation history, including tool calls!
-        self.chat = self.client.chats.create(
-            model=self.model_name,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.7,
-                tools=AGENT_TOOLS,
+        self.model_name = "gemini-2.5-flash"
+
+        # Conversation history: list of Content objects we manage ourselves
+        self.history: list[types.Content] = []
+
+        # Build the tool registry from our tool definitions
+        self.registry = ToolRegistry()
+        for handler, schema in TOOL_DEFINITIONS:
+            self.registry.register(handler, schema)
+
+    def send_message(self, user_text: str) -> str:
+        """Append the user message to history, run the agent loop, return response."""
+        self.history.append(
+            types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=user_text)],
             )
         )
-        
-    def send_message(self, user_text: str) -> str:
-        """Sends a message to the agent and returns its text response."""
-        response = self.chat.send_message(user_text)
-        return response.text
+        return run_agent_loop(
+            client=self.client,
+            model_name=self.model_name,
+            history=self.history,
+            system_instruction=SYSTEM_INSTRUCTION,
+            registry=self.registry,
+        )
+
 
 if __name__ == "__main__":
     print("Initializing Agent...")
-    agent = Agent(system_instruction="You are a friendly coding assistant. You can read files and check the time.")
-    
+    agent = Agent()
+
     print("\n=======================================================")
-    print("🤖 Agent is ready! Type 'exit' or 'quit' to stop.")
-    print("Try asking for the time, or tell it to read a file.")
+    print("Agent is ready! Type 'exit' or 'quit' to stop.")
     print("=======================================================\n")
-    
-    # Step 4: The REPL (Read-Eval-Print Loop)
+
     while True:
         try:
-            # 1. Read user input
             user_input = input("You: ")
-            
-            # Allow the user to gracefully exit
-            if user_input.lower() in ['exit', 'quit']:
+
+            if user_input.lower() in ["exit", "quit"]:
                 print("Goodbye!")
                 break
-                
+
             if not user_input.strip():
                 continue
-                
-            # 2. Eval (Send to Agent) & 3. Print (Display response)
-            reply = agent.send_message(user_input)
-            print(f"Agent: {reply}\n")
-            
+
+            # run_agent_loop streams the response directly to stdout,
+            # so we don't need to print the return value here.
+            agent.send_message(user_input)
+            print()
+
         except KeyboardInterrupt:
             print("\nGoodbye!")
             break
