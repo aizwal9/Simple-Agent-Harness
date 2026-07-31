@@ -2,3 +2,4 @@
 .env
 IMPLEMENTATION_PLAN.md
 __pycache__
+gemini_key.txt

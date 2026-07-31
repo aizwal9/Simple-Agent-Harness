@@ -1,55 +1,77 @@
 # Simple Agent Harness
 
-A minimal Python coding agent harness built from scratch using the Google Gemini API via Vertex AI. Built step-by-step as a learning project to understand how agent harnesses work under the hood.
+A Python coding agent harness built from scratch using the Google Gemini API via Vertex AI. Built step-by-step as a learning project to understand how agent harnesses work under the hood.
 
 ## What It Does
 
-The agent can hold a multi-turn conversation and use tools to interact with the system:
+The agent holds multi-turn conversations and uses tools to interact with your system. It streams responses token-by-token and shows every tool call and result in the terminal.
+
+## Tools
 
 | Tool | Description |
 |------|-------------|
-| `read_file` | Reads the contents of any file |
-| `get_current_time` | Returns the current local time |
-| `run_terminal_command` | Executes a bash command and returns its output |
+| `read_file` | Read a file with optional line ranges. Detects binary files, caps at 200KB. |
+| `write_file` | Create or overwrite a file atomically. Creates parent directories automatically. |
+| `edit_file` | Apply targeted search-and-replace edits. Validates uniqueness and non-overlap, outputs a unified diff. |
+| `bash` | Run a shell command with a timeout and 50KB output cap. Cleans up child processes on timeout. |
+| `list_dir` | List directory contents with file sizes and modification times. Supports recursive mode. |
+| `grep` | Search files for text or regex patterns. Supports file glob filtering and case-insensitive mode. |
 
 ## How It Works
 
 ```
-User Input
-    │
-    ▼
-Agent (client.chats)
-    │  Sends conversation history + tool schemas
-    ▼
-Gemini (via Vertex AI)
-    │  Responds with text OR a tool call
-    ▼
-SDK Auto Function Calling
-    │  If tool call: executes the Python function, feeds result back
-    ▼
-Final Text Response
-    │
-    ▼
-REPL prints response, waits for next input
+You type a message
+        │
+        ▼
+Agent appends it to history
+        │
+        ▼
+agent_loop streams a request to Gemini
+        │
+        ├── Model returns text only?
+        │       └─► Print text, done.
+        │
+        └── Model returns tool call(s)?
+                │
+                ▼
+        ToolRegistry dispatches to the Python handler
+        Print [tool] name + args, then [result] preview
+                │
+                ▼
+        Append tool results to history, loop back
 ```
 
-The SDK's **automatic function calling** handles the entire tool execution loop. When Gemini decides to use a tool, the SDK:
-1. Intercepts the tool call request from the model.
-2. Executes the corresponding Python function locally.
-3. Appends the result to the conversation history.
-4. Sends the updated history back to Gemini.
-5. Returns the final text response.
+The key design decision: **we own the loop**. Rather than using the SDK's automatic function calling (a black box), we pass raw JSON schemas to Gemini and manually intercept tool call requests. This lets us log, intercept, or modify every step.
+
+The system prompt is built **dynamically at startup** from:
+- Agent persona
+- Auto-generated tool list from the registry
+- Per-tool usage guidelines
+- Any `AGENTS.md` files found by walking from the filesystem root to the working directory
+- Runtime metadata (date, OS, cwd)
 
 ## Project Structure
 
 ```
 Simple Agent Harness/
-├── agent.py              # Agent class + interactive REPL
-├── tools.py              # Tool function definitions (read_file, get_current_time, run_terminal_command)
-├── .env                  # Your local environment variables (not committed)
-├── .env.example          # Template for required environment variables
-├── IMPLEMENTATION_PLAN.md # Roadmap for future upgrades
-└── .venv/                # Python virtual environment
+├── main.py                        # Entry point — run this
+├── simple_agent/                  # Core package
+│   ├── config.py                  # All settings and limits
+│   ├── agent.py                   # Agent class
+│   ├── agent_loop.py              # Manual streaming loop
+│   ├── tool_registry.py           # Tool registration and dispatch
+│   ├── system_prompt.py           # Dynamic system prompt builder
+│   └── tools/
+│       ├── read_file.py
+│       ├── write_file.py
+│       ├── edit_file.py
+│       ├── bash.py
+│       ├── list_dir.py
+│       └── grep.py
+├── .env                           # Your local config (not committed)
+├── .env.example                   # Template
+├── README.md
+└── IMPLEMENTATION_PLAN.md         # Roadmap for future phases
 ```
 
 ## Setup
@@ -61,29 +83,27 @@ Simple Agent Harness/
 
 ### Installation
 
-1. Clone or download this project.
-
-2. Create and activate the virtual environment:
+1. Create and activate the virtual environment:
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
    ```
 
-3. Install dependencies:
+2. Install dependencies:
    ```bash
    pip install google-genai python-dotenv
    ```
 
-4. Authenticate with Google Cloud:
+3. Authenticate with Google Cloud:
    ```bash
    gcloud auth application-default login
    ```
 
-5. Create a `.env` file from the example:
+4. Create a `.env` file:
    ```bash
    cp .env.example .env
    ```
-   Then fill in your GCP Project ID in `.env`.
+   Fill in your GCP Project ID.
 
 ### Environment Variables
 
@@ -92,55 +112,68 @@ GCP_PROJECT_ID=your_gcp_project_id_here
 GCP_LOCATION=us-central1   # optional, defaults to us-central1
 ```
 
-## Running the Agent
+## Running
 
 ```bash
 source .venv/bin/activate
-python agent.py
+python main.py
 ```
 
-You will see an interactive prompt:
+Example session:
 ```
-Initializing Agent...
+Initializing agent...
+Tools loaded: read_file, write_file, edit_file, bash, list_dir, grep
 
 =======================================================
-Agent is ready! Type 'exit' or 'quit' to stop.
-Try asking for the time, or tell it to read a file or list the directory.
+Agent ready. Type 'exit' or 'quit' to stop.
 =======================================================
 
-You: What is the current time?
-Agent: The current local time is 2026-08-14 17:07:24.
+You: What Python files are in this directory?
+Agent:   [tool] list_dir(path=".")
+  [result] Simple Agent Harness/  (9 items)...
 
-You: Can you list the files in this directory?
-Agent: Here are the files in the current directory: ...
+There are the following Python files: main.py, and the simple_agent package
+containing agent.py, agent_loop.py ...
 
-You: exit
-Goodbye!
+You: Search for all uses of ToolRegistry in the codebase
+Agent:   [tool] grep(pattern="ToolRegistry", file_glob="*.py")
+  [result] 4 matches...
 ```
 
 ## Example Prompts
 
-- `"What time is it?"`
-- `"Read the file tools.py and explain what it does"`
-- `"List all Python files in this directory"`
+- `"What files are in this directory?"`
+- `"Read simple_agent/agent_loop.py and explain how the loop works"`
+- `"Search for all TODO comments in the Python files"`
+- `"Create a new file called hello.py that prints Hello World"`
+- `"Edit main.py to change the welcome message"`
 - `"What Python version am I running?"`
-- `"Show me the contents of .env.example"`
+- `"Run the tests and show me the output"`
 
-## Key Design Decisions
+## Configuration
 
-**Why Vertex AI instead of the Gemini API key?**
-Vertex AI uses Google Cloud's Application Default Credentials (ADC) instead of an API key. This is more secure for production use and integrates with GCP IAM for access control.
+All limits are in [`simple_agent/config.py`](./simple_agent/config.py):
 
-**Why `client.chats` for history?**
-The `chats` object on the Gemini client automatically manages conversation history across multiple turns, including storing the intermediate tool call/response pairs. This lets us focus on the core logic without manually assembling `Content` arrays.
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `MODEL_NAME` | `gemini-2.5-flash` | Gemini model to use |
+| `READ_FILE_MAX_BYTES` | 200,000 | Max bytes read_file returns before truncating |
+| `BASH_TIMEOUT_SECONDS` | 30 | Seconds before a bash command is killed |
+| `BASH_MAX_OUTPUT_BYTES` | 50,000 | Max bash output bytes before truncating |
+| `GREP_MAX_LINES` | 200 | Max matching lines grep returns |
+| `LIST_DIR_MAX_ENTRIES` | 500 | Max entries list_dir returns |
 
-**Why automatic function calling?**
-For simplicity in the initial version. The SDK handles the loop of (request tool -> execute -> feed result back -> re-query) automatically. See `IMPLEMENTATION_PLAN.md` for the roadmap to replace this with a manual loop that gives us full control.
+## Project Context Files
 
-## Roadmap
+If you create an `AGENTS.md` file in your project directory (or any parent directory), the agent will automatically load it into the system prompt at startup. Use this to give the agent project-specific context: coding conventions, test commands, architecture notes, etc.
 
-See [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for the full 6-phase upgrade plan to turn this into a production-grade agent harness (manual loop, streaming, session persistence, context compaction, rich TUI).
+```markdown
+# My Project
 
-## Model
+## Test Command
+Run tests with: `pytest tests/ -v`
 
-Uses `gemini-2.5-flash` by default. Change `self.model_name` in `agent.py` to use a different Gemini model available on Vertex AI.
+## Coding Standards
+- Use type hints on all functions
+- Keep functions under 50 lines
+```
