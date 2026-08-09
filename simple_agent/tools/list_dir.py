@@ -109,3 +109,7 @@ SCHEMA = {
 }
 
 HANDLER = list_dir
+
+GUIDELINES = [
+    "Use recursive=true only when you need the full tree; it can be slow for large projects.",
+]

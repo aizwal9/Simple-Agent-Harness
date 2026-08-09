@@ -88,3 +88,8 @@ SCHEMA = {
 }
 
 HANDLER = bash
+
+GUIDELINES = [
+    "Prefer non-interactive commands; avoid commands that wait for user input.",
+    "Use flags like -y, --yes, --non-interactive to suppress prompts.",
+]

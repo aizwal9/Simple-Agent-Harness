@@ -63,3 +63,8 @@ SCHEMA = {
 }
 
 HANDLER = write_file
+
+GUIDELINES = [
+    "Use write_file only to create new files or to replace an entire file's contents.",
+    "Prefer edit_file for targeted changes to existing files.",
+]

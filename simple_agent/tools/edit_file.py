@@ -149,3 +149,9 @@ SCHEMA = {
 }
 
 HANDLER = edit_file
+
+GUIDELINES = [
+    "Make old_text specific enough to appear exactly once in the file.",
+    "Include enough surrounding context in old_text to make it unique.",
+    "You can pass multiple edits in one call; they are applied atomically.",
+]

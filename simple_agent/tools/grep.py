@@ -124,3 +124,8 @@ SCHEMA = {
 }
 
 HANDLER = grep
+
+GUIDELINES = [
+    "Use file_glob to restrict the search to relevant file types (e.g. '*.py').",
+    "Use is_regex=true for pattern-based searches.",
+]

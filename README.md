@@ -60,7 +60,7 @@ Simple Agent Harness/
 │   ├── agent.py                   # Agent class
 │   ├── agent_loop.py              # Manual streaming loop
 │   ├── tool_registry.py           # Tool registration and dispatch
-│   ├── system_prompt.py           # Dynamic system prompt builder
+│   ├── system_prompt.py           # Dynamic system prompt builder (PromptBuilder)
 │   └── tools/
 │       ├── read_file.py
 │       ├── write_file.py
@@ -177,3 +177,29 @@ Run tests with: `pytest tests/ -v`
 - Use type hints on all functions
 - Keep functions under 50 lines
 ```
+
+## Skills
+
+Place a `SKILLS.md` file in `~/.simple_agent/skills/` or `.simple_agent/skills/` inside your project. The agent discovers these at startup and includes them in the system prompt so it knows what skills are available.
+
+Example `~/.simple_agent/skills/SKILLS.md`:
+```markdown
+# Python Debugging
+When debugging Python exceptions, always check the full traceback before suggesting fixes.
+
+# Git Workflow
+Before committing, run git status to confirm only the intended files are staged.
+```
+
+## Roadmap
+
+See [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for the full 6-phase plan.
+
+| Phase | Status | Description |
+|-------|--------|-------------|
+| 1 | Done | Manual agent loop with streaming |
+| 2 | Done | Modular package structure + robust tools |
+| 3 | Done | Dynamic system prompt (PromptBuilder, workspace snapshot, skills discovery) |
+| 4 | Planned | Session persistence (JSONL, resume on restart) |
+| 5 | Planned | Context window compaction (LLM-based summarization) |
+| 6 | Planned | Rich terminal UI (streaming, colors, diffs, spinners) |

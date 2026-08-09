@@ -80,3 +80,8 @@ SCHEMA = {
 }
 
 HANDLER = read_file
+
+GUIDELINES = [
+    "Use start_line/end_line for large files rather than reading them all at once.",
+    "Check if a file is binary before trying to parse it as text.",
+]
