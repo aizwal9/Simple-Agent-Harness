@@ -9,6 +9,7 @@ Cycle:
 """
 
 import json
+from typing import Callable
 from google import genai
 from google.genai import types
 
@@ -21,11 +22,13 @@ def run_agent_loop(
     history: list[types.Content],
     system_instruction: str,
     registry: ToolRegistry,
+    on_message: Callable[[types.Content], None] | None = None,
 ) -> str:
     """
     Run the agent loop until the model produces a final text response.
 
-    Mutates `history` in place. Returns the final text from the model.
+    Mutates history in place. Returns the final text from the model.
+    on_message is called with each Content object as it is appended to history.
     """
     tool_config = types.Tool(function_declarations=registry.get_schemas())
 
@@ -66,7 +69,10 @@ def run_agent_loop(
             model_parts.append(types.Part.from_text(text=full_text))
         for fc in function_calls:
             model_parts.append(types.Part.from_function_call(name=fc.name, args=fc.args))
-        history.append(types.Content(role="model", parts=model_parts))
+        model_content = types.Content(role="model", parts=model_parts)
+        history.append(model_content)
+        if on_message:
+            on_message(model_content)
 
         # --- Done if no tool calls ---
         if not function_calls:
@@ -93,7 +99,10 @@ def run_agent_loop(
                 )
             )
 
-        history.append(types.Content(role="user", parts=tool_response_parts))
+        tool_content = types.Content(role="user", parts=tool_response_parts)
+        history.append(tool_content)
+        if on_message:
+            on_message(tool_content)
 
 
 def _fmt_args(args: dict) -> str:
