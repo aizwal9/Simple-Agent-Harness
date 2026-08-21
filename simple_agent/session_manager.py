@@ -1,8 +1,8 @@
 """
-Session persistence — Phase 4.
+Session persistence — Phase 4 & 5.
 
 Saves conversation history to append-only JSONL files so sessions survive
-restarts. Each session is one file:
+restarts and support context compaction. Each session is one file:
 
     ~/.simple_agent/sessions/<session_id>.jsonl
 
@@ -10,19 +10,8 @@ File format (one JSON object per line):
     {"type": "session", "id": "...", "ts": "...", "cwd": "..."}
     {"type": "message", "id": "...", "parent_id": "...", "ts": "...",
      "role": "user"|"model", "parts": [...]}
-
-Parts schema:
-    {"type": "text",              "text": "..."}
-    {"type": "function_call",     "name": "...", "args": {...}}
-    {"type": "function_response", "name": "...", "response": {...}}
-
-Usage:
-    sm = SessionManager()
-    session_id = sm.new_session(cwd)     # start fresh
-    # -- or --
-    sm.load_session(session_id)          # resume: populates sm.history
-
-    sm.append(content)                   # call after every history.append()
+    {"type": "compaction", "id": "...", "parent_id": "...", "ts": "...",
+     "summary": "...", "messages_summarized": 10, "tokens_before": 50000, "tokens_after": 2000}
 """
 
 import json
@@ -67,7 +56,8 @@ class SessionManager:
     def load_session(self, session_id: str) -> list[types.Content]:
         """
         Load an existing session from disk.
-        Populates self.history with deserialized Content objects.
+        Populates self.history with deserialized Content objects,
+        properly applying compactions if present.
         Returns the history list.
         """
         self.session_id = session_id
@@ -87,15 +77,23 @@ class SessionManager:
                 except json.JSONDecodeError:
                     continue
                 self._last_id = entry.get("id", self._last_id)
-                if entry.get("type") == "message":
+                entry_type = entry.get("type")
+
+                if entry_type == "message":
                     content = _deserialize_content(entry)
                     if content is not None:
                         self.history.append(content)
+                elif entry_type == "compaction":
+                    # When a compaction was recorded, older messages were replaced by the summary turns
+                    summary = entry.get("summary", "")
+                    from simple_agent.compaction import create_summary_turn
+                    u_turn, m_turn = create_summary_turn(summary)
+                    self.history = [u_turn, m_turn]
 
         return self.history
 
     # -----------------------------------------------------------------------
-    # Appending messages
+    # Appending messages & compactions
     # -----------------------------------------------------------------------
 
     def append(self, content: types.Content) -> None:
@@ -114,6 +112,31 @@ class SessionManager:
         self._write(entry)
         self._last_id = entry_id
 
+    def append_compaction(
+        self,
+        summary: str,
+        messages_summarized: int,
+        tokens_before: int,
+        tokens_after: int,
+    ) -> str:
+        """Record a compaction event in the session file."""
+        if not self._session_file:
+            return ""
+        entry_id = _new_id()
+        entry: dict = {
+            "type": "compaction",
+            "id": entry_id,
+            "parent_id": self._last_id,
+            "ts": _now(),
+            "summary": summary,
+            "messages_summarized": messages_summarized,
+            "tokens_before": tokens_before,
+            "tokens_after": tokens_after,
+        }
+        self._write(entry)
+        self._last_id = entry_id
+        return entry_id
+
     # -----------------------------------------------------------------------
     # Session listing
     # -----------------------------------------------------------------------
@@ -122,7 +145,7 @@ class SessionManager:
     def list_sessions(limit: int = 10) -> list[dict]:
         """
         Return recent sessions sorted by modification time (newest first).
-        Each dict has: session_id, ts, cwd, message_count.
+        Each dict has: session_id, ts, cwd, message_count, compactions.
         """
         if not os.path.isdir(_SESSIONS_DIR):
             return []
@@ -133,13 +156,14 @@ class SessionManager:
                 continue
             fpath = os.path.join(_SESSIONS_DIR, fname)
             try:
-                header, msg_count = _read_session_meta(fpath)
+                header, msg_count, comp_count = _read_session_meta(fpath)
                 if header:
                     sessions.append({
                         "session_id": fname[:-6],  # strip .jsonl
                         "ts": header.get("ts", ""),
                         "cwd": header.get("cwd", ""),
                         "message_count": msg_count,
+                        "compaction_count": comp_count,
                         "mtime": os.path.getmtime(fpath),
                     })
             except Exception:
@@ -212,10 +236,11 @@ def _deserialize_content(entry: dict) -> types.Content | None:
 # File helpers
 # ---------------------------------------------------------------------------
 
-def _read_session_meta(fpath: str) -> tuple[dict | None, int]:
-    """Read just the header and count messages without loading all content."""
+def _read_session_meta(fpath: str) -> tuple[dict | None, int, int]:
+    """Read header and count messages and compactions."""
     header: dict | None = None
     msg_count = 0
+    comp_count = 0
     with open(fpath, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -225,11 +250,14 @@ def _read_session_meta(fpath: str) -> tuple[dict | None, int]:
                 obj = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if obj.get("type") == "session" and header is None:
+            t = obj.get("type")
+            if t == "session" and header is None:
                 header = obj
-            elif obj.get("type") == "message":
+            elif t == "message":
                 msg_count += 1
-    return header, msg_count
+            elif t == "compaction":
+                comp_count += 1
+    return header, msg_count, comp_count
 
 
 def _new_id() -> str:

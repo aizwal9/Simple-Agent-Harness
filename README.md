@@ -191,6 +191,16 @@ When debugging Python exceptions, always check the full traceback before suggest
 Before committing, run git status to confirm only the intended files are staged.
 ```
 
+## Slash Commands & Context Management
+
+The interactive REPL supports special slash commands:
+
+- `/tokens` or `/status`: View current active message turns and estimated token count.
+- `/compact`: Trigger manual conversation compaction. Older turns are summarized into structured markdown while preserving critical technical context.
+- `/help`: Display available commands.
+
+When estimated tokens exceed `AUTO_COMPACT_THRESHOLD` (default: 50,000 tokens), the agent automatically compacts older turns without breaking tool execution boundaries.
+
 ## Roadmap
 
 See [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for the full 6-phase plan.
@@ -201,5 +211,5 @@ See [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for the full 6-phase plan
 | 2 | Done | Modular package structure + robust tools |
 | 3 | Done | Dynamic system prompt (PromptBuilder, workspace snapshot, skills discovery) |
 | 4 | Done | Session persistence (JSONL, resume on restart) |
-| 5 | Planned | Context window compaction (LLM-based summarization) |
+| 5 | Done | Context window compaction (LLM-based summarization) |
 | 6 | Planned | Rich terminal UI (streaming, colors, diffs, spinners) |
