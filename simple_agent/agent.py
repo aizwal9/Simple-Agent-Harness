@@ -1,10 +1,10 @@
 """
-Agent class — Phase 5.
+Agent class — Phase 6.
 
 Includes:
   - SessionManager for JSONL persistence
   - Context window compaction (automatic + manual via compact())
-  - Token estimation and stats
+  - Rich UI integration for status, spinners, and summaries
 """
 
 import os
@@ -29,6 +29,7 @@ from simple_agent.compaction import (
     summarize_messages,
     create_summary_turn,
 )
+from simple_agent.ui import console, render_compaction, status_spinner
 
 
 class Agent:
@@ -51,12 +52,11 @@ class Agent:
             # Resume an existing session — loads history from disk (including compactions)
             self.history = self.session.load_session(session_id)
             tokens = estimate_history_tokens(self.history)
-            print(f"Resumed session {session_id} ({len(self.history)} messages, ~{tokens:,} estimated tokens)")
+            console.print(f"[dim]Resumed session [bold cyan]{session_id}[/bold cyan] ({len(self.history)} messages, ~{tokens:,} estimated tokens)[/dim]")
         else:
             # Start a fresh session
             self.history: list[types.Content] = []
             new_id = self.session.new_session(self.cwd)
-            print(f"New session: {new_id}")
 
     def get_token_usage(self) -> dict:
         """Return token and message statistics for the active history."""
@@ -80,12 +80,12 @@ class Agent:
         messages_to_summarize = self.history[:cut_idx]
         messages_to_keep = self.history[cut_idx:]
 
-        print("\n\033[36m[Compacting conversation history...]\033[0m", flush=True)
-        summary = summarize_messages(
-            client=self.client,
-            model_name=self.model_name,
-            messages=messages_to_summarize,
-        )
+        with status_spinner("Summarizing and compacting context history..."):
+            summary = summarize_messages(
+                client=self.client,
+                model_name=self.model_name,
+                messages=messages_to_summarize,
+            )
 
         u_turn, m_turn = create_summary_turn(summary)
         self.history = [u_turn, m_turn] + messages_to_keep
@@ -123,11 +123,7 @@ class Agent:
         if current_tokens > AUTO_COMPACT_THRESHOLD:
             compaction_info = self.compact()
             if compaction_info:
-                print(
-                    f"\033[36m[Auto-compacted {compaction_info['messages_summarized']} turns: "
-                    f"{compaction_info['tokens_before']:,} -> {compaction_info['tokens_after']:,} tokens]\033[0m\n",
-                    flush=True,
-                )
+                render_compaction(compaction_info)
 
         return run_agent_loop(
             client=self.client,

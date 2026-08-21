@@ -1,10 +1,10 @@
 """
-The manual agent loop.
+The manual agent loop — with Rich UI integration.
 
 Cycle:
   1. Stream a request to Gemini.
   2. Collect streamed text + any tool call requests.
-  3. If tool calls present: execute via ToolRegistry, append results, loop.
+  3. If tool calls present: execute via ToolRegistry with visual status/results, append, loop.
   4. If no tool calls: return the final text response.
 """
 
@@ -14,6 +14,12 @@ from google import genai
 from google.genai import types
 
 from simple_agent.tool_registry import ToolRegistry
+from simple_agent.ui import (
+    console,
+    render_tool_call,
+    render_tool_result,
+    status_spinner,
+)
 
 
 def run_agent_loop(
@@ -50,18 +56,18 @@ def run_agent_loop(
         )
 
         # --- Consume stream, print text tokens as they arrive ---
-        print("Agent: ", end="", flush=True)
+        console.print("[bold cyan]Agent:[/bold cyan] ", end="", highlight=False)
         for chunk in stream:
             candidate = chunk.candidates[0] if chunk.candidates else None
             if not candidate:
                 continue
             for part in candidate.content.parts:
                 if part.text:
-                    print(part.text, end="", flush=True)
+                    console.print(part.text, end="", highlight=False)
                     full_text += part.text
                 elif part.function_call:
                     function_calls.append(part.function_call)
-        print()  # newline after streamed response
+        console.print()  # newline after streamed response
 
         # --- Append model turn to history ---
         model_parts = []
@@ -78,19 +84,17 @@ def run_agent_loop(
         if not function_calls:
             return full_text
 
-        # --- Execute tool calls ---
-        print()
+        # --- Execute tool calls with visual styling & progress ---
+        console.print()
         tool_response_parts = []
         for fc in function_calls:
             args = dict(fc.args) if fc.args else {}
-            print(f"  \033[33m[tool]\033[0m {fc.name}({_fmt_args(args)})", flush=True)
+            render_tool_call(fc.name, args)
 
-            result = registry.dispatch(fc.name, args)
+            with status_spinner(f"Running {fc.name}..."):
+                result = registry.dispatch(fc.name, args)
 
-            preview = result[:300].replace("\n", " ")
-            if len(result) > 300:
-                preview += "..."
-            print(f"  \033[32m[result]\033[0m {preview}\n", flush=True)
+            render_tool_result(fc.name, result)
 
             tool_response_parts.append(
                 types.Part.from_function_response(
@@ -103,13 +107,3 @@ def run_agent_loop(
         history.append(tool_content)
         if on_message:
             on_message(tool_content)
-
-
-def _fmt_args(args: dict) -> str:
-    parts = []
-    for k, v in args.items():
-        v_str = str(v)
-        if len(v_str) > 60:
-            v_str = v_str[:60] + "..."
-        parts.append(f"{k}={json.dumps(v_str)}")
-    return ", ".join(parts)

@@ -91,7 +91,7 @@ Simple Agent Harness/
 
 2. Install dependencies:
    ```bash
-   pip install google-genai python-dotenv
+   pip install google-genai python-dotenv rich
    ```
 
 3. Authenticate with Google Cloud:
@@ -200,16 +200,3 @@ The interactive REPL supports special slash commands:
 - `/help`: Display available commands.
 
 When estimated tokens exceed `AUTO_COMPACT_THRESHOLD` (default: 50,000 tokens), the agent automatically compacts older turns without breaking tool execution boundaries.
-
-## Roadmap
-
-See [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for the full 6-phase plan.
-
-| Phase | Status | Description |
-|-------|--------|-------------|
-| 1 | Done | Manual agent loop with streaming |
-| 2 | Done | Modular package structure + robust tools |
-| 3 | Done | Dynamic system prompt (PromptBuilder, workspace snapshot, skills discovery) |
-| 4 | Done | Session persistence (JSONL, resume on restart) |
-| 5 | Done | Context window compaction (LLM-based summarization) |
-| 6 | Planned | Rich terminal UI (streaming, colors, diffs, spinners) |
